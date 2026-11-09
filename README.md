@@ -103,8 +103,8 @@ _To be filled in after the experiments._
 
 ## Team
 
-- **Memory, quantization, CUDA kernel, retrieval benchmark:** _name_
-- **RL agent, environment, reward evaluation:** _name_
+- **Memory, quantization, CUDA kernel, retrieval benchmark:** Ivan (Defenser1337)
+- **RL agent, environment, reward evaluation:** Darweshi (...)
 
 ## License
 
