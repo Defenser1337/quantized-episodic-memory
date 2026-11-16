@@ -1,0 +1,12 @@
+# PyTorch is installed separately (Colab already ships a CUDA build):
+#   pip install torch --index-url https://download.pytorch.org/whl/cu124
+# The pins below are intentionally loose; record the real versions with
+#   python -c "import torch; print(torch.__version__, torch.version.cuda)"
+numpy>=1.26
+pandas>=2.0
+matplotlib>=3.8
+pytest>=8.0
+
+# Optional extras
+# sentence-transformers>=2.2  # real text embeddings
+# faiss-cpu>=1.7           # external reference (stretch)

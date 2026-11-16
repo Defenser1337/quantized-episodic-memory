@@ -39,13 +39,40 @@ class Memory:
 
 ```
 quantized-episodic-memory/
-├── memory/     # Memory interface, FP32/FP16/INT8 variants, CUDA kernel
-├── agent/      # RL agent and environment
-├── bench/      # Retrieval benchmarks and agent runs
-├── results/    # CSV files and plots
-├── report/     # Final report
+├── memory/            # Memory contract, FP32/FP16/INT8 variants, quantization
+│   └── kernels/       # CUDA sources (int8_dot.cu, top-k later)
+├── bench/             # Retrieval benchmark and timing utilities
+├── tests/             # Contract, quantization and kernel-vs-reference tests
+├── notebooks/         # colab.ipynb — GPU runner
+├── results/           # CSV files (plots are regenerated locally)
+├── report/            # Final report
+├── docs/PLAN.md       # Ordered work plan (quantization + CUDA kernel)
 └── README.md
 ```
+
+## Project status
+
+Scaffold (Phases 0–2 of `docs/PLAN.md`): shared `Memory` contract, FP32 / FP16 /
+INT8 PyTorch references, symmetric per-row INT8 quantization, retrieval
+benchmark with latency / footprint / recall@k, and a test suite. The custom
+CUDA kernel and fused top-k are the next milestones; `MemoryINT8CUDA` currently
+falls back to the INT8 reference with a warning.
+
+This branch covers the memory/quantization/CUDA part only.
+
+## Development
+
+```bash
+pip install -r requirements.txt
+pip install torch              # Colab already ships a CUDA build
+pytest                         # works on CPU; CUDA tests skip automatically
+
+python bench/run_retrieval.py --n 10000 --dim 128 --batch 1 4 --iters 20
+```
+
+On Colab open `notebooks/colab.ipynb` and set `REPO_URL` to your fork. Set
+`TORCH_EXTENSIONS_DIR` to a persistent directory so `load_inline` caches the
+compiled kernel between sessions.
 
 ## Setup
 
