@@ -18,7 +18,7 @@ from .base import Memory, QueryResult
 from .fp16 import MemoryFP16
 from .fp32 import MemoryFP32
 from .int8 import MemoryINT8
-from .int8_cuda import KERNEL_READY, MemoryINT8CUDA
+from .int8_cuda import KERNEL_READY, MemoryINT8CUDA, MemoryINT8CUDAV1
 from .quant import dequantize_int8, quantize_int8
 
 __all__ = [
@@ -28,6 +28,7 @@ __all__ = [
     "MemoryFP16",
     "MemoryINT8",
     "MemoryINT8CUDA",
+    "MemoryINT8CUDAV1",
     "build_memory",
     "available_variants",
     "quantize_int8",
@@ -40,6 +41,7 @@ _REGISTRY: dict[str, type[Memory]] = {
     "fp16": MemoryFP16,
     "int8": MemoryINT8,
     "int8_cuda": MemoryINT8CUDA,
+    "int8_cuda_v1": MemoryINT8CUDAV1,
 }
 
 
@@ -53,6 +55,8 @@ def available_variants() -> list[str]:
     try:
         if MemoryINT8CUDA.available():
             available.append("int8_cuda")
+        if MemoryINT8CUDAV1.available():
+            available.append("int8_cuda_v1")
     except Exception:  # pragma: no cover - defensive
         pass
     return available
@@ -61,9 +65,9 @@ def available_variants() -> list[str]:
 def build_memory(kind: str, device=None, *, allow_fallback: bool = True) -> Memory:
     """Create a memory variant by name.
 
-    ``int8_cuda`` falls back to the PyTorch INT8 reference (with a warning)
-    when the custom kernel is unavailable, so downstream experiments keep
-    running -- set ``allow_fallback=False`` to get a hard error instead.
+    ``int8_cuda``/``int8_cuda_v1`` fall back to the PyTorch INT8 reference
+    (with a warning) when the custom kernels are unavailable, so downstream
+    experiments keep running -- set ``allow_fallback=False`` for a hard error.
     """
     key = normalize_kind(kind)
     cls = _REGISTRY.get(key)
@@ -72,9 +76,9 @@ def build_memory(kind: str, device=None, *, allow_fallback: bool = True) -> Memo
             f"unknown memory kind {kind!r}; choose from {sorted(_REGISTRY)}"
         )
 
-    if key == "int8_cuda" and not MemoryINT8CUDA.available():
+    if key in {"int8_cuda", "int8_cuda_v1"} and not cls.available():
         message = (
-            "int8_cuda is unavailable "
+            f"{key} is unavailable "
             f"(torch.cuda.is_available()={torch.cuda.is_available()}, "
             f"KERNEL_READY={KERNEL_READY})"
         )

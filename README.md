@@ -32,7 +32,8 @@ class Memory:
 | `MemoryFP32` | Baseline, `matmul + topk` |
 | `MemoryFP16` | Half-precision baseline |
 | `MemoryINT8` | INT8 keys, PyTorch reference |
-| `MemoryINT8CUDA` | INT8 keys, custom CUDA kernel |
+| `MemoryINT8CUDA` | INT8 keys, tiled CUDA scores + fused top-k v2 |
+| `MemoryINT8CUDAV1` | Ablation: tiled CUDA scores + `torch.topk` |
 | `MemoryFAISS` | Optional external reference |
 
 ## Repository structure
@@ -52,15 +53,15 @@ quantized-episodic-memory/
 
 ## Project status
 
-Phases 0–3 (kernel v1) are implemented: shared `Memory` contract, FP32 / FP16 /
-INT8 PyTorch references, symmetric per-row INT8 quantization, retrieval
-benchmark with latency / footprint / recall@k, and the custom CUDA dot-product
-kernel (`memory/kernels/int8_dot.cu`, built once via `load_inline`). On a T4,
-v1 gives 1.2–2.25× over FP32 and 4.3–9.8× over the INT8 PyTorch reference at
-`batch = 1` and `N ≥ 100k`, with identical recall. At `batch = 64` it loses to
-cuBLAS because it re-reads keys per query — tiling and fused top-k v2 are the
-next milestones. `MemoryINT8CUDA` falls back to the INT8 reference unless
-`KERNEL_READY` (or `QEM_KERNEL_READY=1`) is set.
+Phases 0–4 are implemented: shared `Memory` contract, FP32 / FP16 / INT8
+PyTorch references, symmetric per-row INT8 quantization, retrieval benchmark,
+kernel v1 (one warp per pair), tiled v1.1 (8 queries per block, keys staged in
+shared memory) and fused top-k v2 (per-query top-10 candidates in registers,
+merged on the host). On a T4, v1 gives 1.2–2.25× over FP32 and 4.3–9.8× over
+the INT8 PyTorch reference at `batch = 1` and `N ≥ 100k`, with identical
+recall. Tiling and v2 target the `batch = 64` regression where v1 re-reads keys
+per query. The v1.1/v2 GPU validation and final grid are the next step; see
+`report/kernel_v1_v2_report.md`.
 
 This branch covers the memory/quantization/CUDA part only.
 
@@ -128,9 +129,10 @@ too noisy: one flipped near-tie reads as recall 0.9). Raw rows:
 | INT8 (PyTorch) | 251.8 | 19.04 | 0.975 | — |
 | INT8 (CUDA kernel) | 251.8 | 2.11 | 0.975 | — |
 
-At `batch = 64` kernel v1 is slower than FP32 (0.15× at `N = 1M`): it re-reads
-every key row per query. This is the expected negative result that motivates
-tiling and fused top-k v2; it is not hidden in the report.
+At `batch = 64` the original v1 was slower than FP32 (0.15× at `N = 1M`): it
+re-read every key row per query. Tiling and fused top-k v2 are implemented to
+fix this; their measured numbers are pending. The negative v1 result stays in
+the report because it motivates the optimization.
 
 ## Expected findings and limitations
 

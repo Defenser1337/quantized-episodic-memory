@@ -1,19 +1,23 @@
-"""INT8 keys scored by the custom CUDA dot-product kernel (v1).
+"""INT8 keys scored by the custom CUDA kernels.
 
-The storage/quantization half is inherited from :class:`MemoryINT8`; only
-:meth:`scores` changes. The kernel is compiled once with
-``torch.utils.cpp_extension.load_inline`` and cached in-process; the on-disk
-build cache is controlled by ``TORCH_EXTENSIONS_DIR``.
+Kernel selection (``docs/PLAN.md``, Phases 3–4):
 
-Correctness contract (``docs/PLAN.md``, Phase 3):
+* ``scores``: v1 (one warp per pair) for ``Q < 8``; tiled v1.1 (8 queries per
+  block, keys staged in shared memory) for ``Q >= 8`` and ``D = 128/256``.
+* ``query``: fused top-k v2 when ``Q >= 8``, ``N >= 1024``, ``k <= 10`` and
+  ``D = 128/256``; otherwise the generic ``scores`` + ``torch.topk`` path.
+* ``MemoryINT8CUDAV1`` is the ablation: tiled scores + ``torch.topk`` only.
 
-* ``D % 16 != 0`` -- honest fallback to the PyTorch INT8 reference, never a
-  silent wrong answer;
-* the kernel must match ``MemoryINT8.scores`` on the same tensors
-  (``rtol = atol = 1e-5``) and reproduce top-k indices;
-* ``KERNEL_READY`` gates the benchmark/factory, not the unit tests. Flip it to
-  ``True`` (or set ``QEM_KERNEL_READY=1`` before importing ``memory``) only
-  after ``tests/test_cuda.py`` is green on a GPU.
+The extension is compiled once with ``torch.utils.cpp_extension.load_inline``
+and cached in-process; the on-disk build cache is controlled by
+``TORCH_EXTENSIONS_DIR``.
+
+Correctness contract:
+
+* ``D % 16 != 0`` -- honest fallback to the PyTorch INT8 reference;
+* kernel scores match ``MemoryINT8.scores`` within float32 reduction noise
+  (``rtol=1e-5``, ``atol=1e-4``) and reproduce top-k indices;
+* ``KERNEL_READY`` gates the benchmark/factory, not the unit tests.
 """
 
 from __future__ import annotations
@@ -25,11 +29,10 @@ from typing import Any
 
 import torch
 
-from .base import prepare_queries
+from .base import QueryResult, empty_result, prepare_queries
 from .int8 import MemoryINT8
 
-# Gate for build_memory()/benchmarks. Tests exercise the kernel directly, so
-# they work before this flag is flipped.
+# Gate for build_memory()/benchmarks. Tests exercise the kernels directly.
 KERNEL_READY = os.environ.get("QEM_KERNEL_READY", "0").strip().lower() in {
     "1",
     "true",
@@ -39,10 +42,20 @@ KERNEL_READY = os.environ.get("QEM_KERNEL_READY", "0").strip().lower() in {
 
 KERNEL_SOURCE = Path(__file__).with_name("kernels") / "int8_dot.cu"
 
+# Tiling / fusion thresholds. They mirror the kernel constants.
+TILED_MIN_Q = 8
+FUSED_MIN_N = 1024
+FUSED_MAX_K = 10
+
 # load_inline only auto-generates bindings for functions declared in
-# ``cpp_sources``; the definition itself lives in the .cu translation unit.
+# ``cpp_sources``; the definitions live in the .cu translation unit.
 _CPP_DECLARATION = """
+#include <tuple>
 torch::Tensor int8_scores(
+    torch::Tensor queries, torch::Tensor keys, torch::Tensor scales);
+torch::Tensor int8_scores_tiled(
+    torch::Tensor queries, torch::Tensor keys, torch::Tensor scales);
+std::tuple<torch::Tensor, torch::Tensor> int8_topk10(
     torch::Tensor queries, torch::Tensor keys, torch::Tensor scales);
 """
 
@@ -50,8 +63,17 @@ _MODULE: Any | None = None
 _MODULE_LOCK = threading.Lock()
 
 
+def _env_flag(name: str) -> bool:
+    return os.environ.get(name, "0").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+
+
 def _load_extension():
-    """Build (once) and return the compiled ``int8_scores`` extension."""
+    """Build (once) and return the compiled kernel extension."""
     global _MODULE
     if _MODULE is not None:
         return _MODULE
@@ -64,25 +86,19 @@ def _load_extension():
 
         from torch.utils.cpp_extension import load_inline
 
-        verbose = os.environ.get("QEM_KERNEL_VERBOSE", "0").strip().lower() in {
-            "1",
-            "true",
-            "yes",
-            "on",
-        }
         try:
             _MODULE = load_inline(
                 name="qem_int8_dot",
                 cpp_sources=_CPP_DECLARATION,
                 cuda_sources=KERNEL_SOURCE.read_text(),
-                functions=["int8_scores"],
+                functions=["int8_scores", "int8_scores_tiled", "int8_topk10"],
                 extra_cuda_cflags=["-O3"],
                 with_cuda=True,
-                verbose=verbose,
+                verbose=_env_flag("QEM_KERNEL_VERBOSE"),
             )
         except Exception as exc:  # pragma: no cover - depends on the GPU host
             raise RuntimeError(
-                "failed to build the INT8 CUDA kernel. Check that nvcc and "
+                "failed to build the INT8 CUDA kernels. Check that nvcc and "
                 "CUDA_HOME are available to this Python process, and set "
                 "TORCH_EXTENSIONS_DIR to a persistent directory to reuse the "
                 f"build cache. Source: {KERNEL_SOURCE}. Original error: {exc}"
@@ -91,8 +107,30 @@ def _load_extension():
     return _MODULE
 
 
+def merge_candidates(
+    cand_scores: torch.Tensor, cand_idx: torch.Tensor, k: int
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Merge per-block top-k candidates into the global top-k.
+
+    ``cand_scores``/``cand_idx`` are ``[Q, num_blocks * per_block]``. Returns
+    ``(idx, scores)`` sorted descending along dim 1. Pure PyTorch so it can be
+    unit-tested without CUDA.
+    """
+    if cand_scores.dim() != 2 or cand_idx.shape != cand_scores.shape:
+        raise ValueError("candidate scores and indices must have the same 2-D shape")
+    k = int(k)
+    if k < 0 or k > cand_scores.shape[1]:
+        raise ValueError(f"k={k} outside [0, {cand_scores.shape[1]}]")
+    scores, positions = torch.topk(
+        cand_scores, k, dim=1, largest=True, sorted=True
+    )
+    idx = cand_idx.gather(1, positions)
+    return idx, scores
+
+
 class MemoryINT8CUDA(MemoryINT8):
     name = "int8_cuda"
+    use_fused_topk = True
 
     def __init__(self, device=None, *, require_cuda: bool = True):
         super().__init__(device=device)
@@ -109,7 +147,7 @@ class MemoryINT8CUDA(MemoryINT8):
         """Whether the benchmark/factory may use this variant.
 
         Unit tests bypass this gate on purpose: they must be able to build and
-        validate the kernel before ``KERNEL_READY`` is flipped.
+        validate the kernels before ``KERNEL_READY`` is flipped.
         """
         return torch.cuda.is_available() and KERNEL_READY
 
@@ -129,4 +167,57 @@ class MemoryINT8CUDA(MemoryINT8):
             return super().scores(q)
 
         module = _load_extension()
+        if (
+            self.dim in (128, 256)
+            and q.shape[0] >= TILED_MIN_Q
+            and not _env_flag("QEM_DISABLE_TILED")
+        ):
+            return module.int8_scores_tiled(q, self._keys, self.scales)
         return module.int8_scores(q, self._keys, self.scales)
+
+    def _can_fuse(self, q: torch.Tensor, n: int, k: int) -> bool:
+        return (
+            self.use_fused_topk
+            and self.device is not None
+            and self.device.type == "cuda"
+            and self.dim in (128, 256)
+            and q.shape[0] >= TILED_MIN_Q
+            and n >= FUSED_MIN_N
+            and k <= FUSED_MAX_K
+            and not _env_flag("QEM_DISABLE_FUSED_TOPK")
+        )
+
+    def query(self, q: torch.Tensor, k: int) -> QueryResult:
+        if not torch.is_tensor(q) or q.dim() != 2:
+            raise ValueError(f"queries must be a [Q, D] tensor, got {q!r}")
+
+        n = len(self)
+        values_dtype = (
+            self._values.dtype if self._values is not None else torch.float32
+        )
+        if n == 0:
+            return empty_result(q.shape[0], q.device, values_dtype)
+
+        k = int(k)
+        if k < 0:
+            raise ValueError(f"k must be non-negative, got {k}")
+        k = min(k, n)
+        if k == 0:
+            return empty_result(q.shape[0], q.device, values_dtype)
+
+        if self._can_fuse(q, n, k):
+            q = prepare_queries(q, self.dim, self.device)
+            cand_scores, cand_idx = _load_extension().int8_topk10(
+                q, self._keys, self.scales
+            )
+            idx, scores = merge_candidates(cand_scores, cand_idx, k)
+            return QueryResult(values=self._values[idx], scores=scores, idx=idx)
+
+        return super().query(q, k)
+
+
+class MemoryINT8CUDAV1(MemoryINT8CUDA):
+    """Ablation: tiled v1.1 scores followed by ``torch.topk``."""
+
+    name = "int8_cuda_v1"
+    use_fused_topk = False

@@ -94,3 +94,8 @@ should not be presented as a win.
 v1 is correct and the batch = 1 regime shows the intended win. The kernel is
 not yet competitive at batch = 64 by design; that is the tiling/fused-top-k
 part of the plan, not a correctness issue.
+
+Tiled v1.1 and fused top-k v2 are implemented after these measurements; their
+design and expected performance are in `report/kernel_v1_v2_report.md`. Their
+T4 numbers must be appended to `results/retrieval.csv` before v1.1/v2 are
+called validated.
