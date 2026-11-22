@@ -52,11 +52,15 @@ quantized-episodic-memory/
 
 ## Project status
 
-Scaffold (Phases 0–2 of `docs/PLAN.md`): shared `Memory` contract, FP32 / FP16 /
+Phases 0–3 (kernel v1) are implemented: shared `Memory` contract, FP32 / FP16 /
 INT8 PyTorch references, symmetric per-row INT8 quantization, retrieval
-benchmark with latency / footprint / recall@k, and a test suite. The custom
-CUDA kernel and fused top-k are the next milestones; `MemoryINT8CUDA` currently
-falls back to the INT8 reference with a warning.
+benchmark with latency / footprint / recall@k, and the custom CUDA dot-product
+kernel (`memory/kernels/int8_dot.cu`, built once via `load_inline`). On a T4,
+v1 gives 1.2–2.25× over FP32 and 4.3–9.8× over the INT8 PyTorch reference at
+`batch = 1` and `N ≥ 100k`, with identical recall. At `batch = 64` it loses to
+cuBLAS because it re-reads keys per query — tiling and fused top-k v2 are the
+next milestones. `MemoryINT8CUDA` falls back to the INT8 reference unless
+`KERNEL_READY` (or `QEM_KERNEL_READY=1`) is set.
 
 This branch covers the memory/quantization/CUDA part only.
 
@@ -112,14 +116,21 @@ python bench/run_agent.py --env CartPole-v1 --memory fp32 fp16 int8 int8_cuda --
 
 ## Results
 
-_To be filled in after the experiments._
+Preliminary, Tesla T4 (`sm_75`), `N = 1M`, `D = 256`, `k = 10`. Latency is
+median p50 at `batch = 1`; recall@10 is measured at `batch = 64` (one query is
+too noisy: one flipped near-tie reads as recall 0.9). Raw rows:
+`results/retrieval.csv`; analysis: `results/kernel_v1_validation.md`.
 
 | Variant | Memory (MB) | Latency, N=1M, bs=1 (ms) | Recall@10 | Mean reward |
-|---|---|---|---|---|
-| FP32 | | | | |
-| FP16 | | | | |
-| INT8 (PyTorch) | | | | |
-| INT8 (CUDA kernel) | | | | |
+|---|---:|---:|---:|---|
+| FP32 | 980.4 | 4.28 | 1.000 | — |
+| FP16 | 492.1 | 2.43 | 0.992 | — |
+| INT8 (PyTorch) | 251.8 | 19.04 | 0.975 | — |
+| INT8 (CUDA kernel) | 251.8 | 2.11 | 0.975 | — |
+
+At `batch = 64` kernel v1 is slower than FP32 (0.15× at `N = 1M`): it re-reads
+every key row per query. This is the expected negative result that motivates
+tiling and fused top-k v2; it is not hidden in the report.
 
 ## Expected findings and limitations
 
