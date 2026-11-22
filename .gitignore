@@ -11,4 +11,3 @@ dist/
 # Benchmark artifacts that should not be committed (CSVs are committed on purpose)
 results/*.png
 results/*.pdf
-results/env.txt
