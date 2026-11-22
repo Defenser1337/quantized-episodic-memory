@@ -68,7 +68,13 @@ def test_kernel_scores_match_pytorch_reference(n, d, q):
 
     assert actual.shape == (q, n)
     assert actual.dtype == torch.float32
-    torch.testing.assert_close(actual, expected, rtol=1e-5, atol=1e-5)
+    # Two independent float32 summations over D=128/256 differ by ~1e-5 in
+    # absolute terms; near-zero scores (cancellation) make the relative error
+    # meaningless. Quantization itself moves scores by ~1e-1, so 1e-4 still
+    # catches a real indexing/scale bug by orders of magnitude. Exact
+    # equivalence with cuBLAS is not achievable: it uses its own reduction
+    # order, the kernel uses per-lane FMA + a shuffle tree.
+    torch.testing.assert_close(actual, expected, rtol=1e-5, atol=1e-4)
 
 
 def test_kernel_topk_matches_reference_indices():
@@ -80,7 +86,7 @@ def test_kernel_topk_matches_reference_indices():
 
     matches = (actual.idx == expected.idx).float().mean()
     assert float(matches) > 0.999
-    torch.testing.assert_close(actual.scores, expected.scores, rtol=1e-5, atol=1e-5)
+    torch.testing.assert_close(actual.scores, expected.scores, rtol=1e-5, atol=1e-4)
     torch.testing.assert_close(actual.values, expected.values)
 
 
@@ -129,5 +135,5 @@ def test_non_contiguous_queries_are_normalized():
     reference, candidate = two_memories(keys, values)
 
     torch.testing.assert_close(
-        candidate.scores(queries), reference.scores(queries), rtol=1e-5, atol=1e-5
+        candidate.scores(queries), reference.scores(queries), rtol=1e-5, atol=1e-4
     )
