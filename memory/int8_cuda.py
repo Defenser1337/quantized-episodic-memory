@@ -23,6 +23,7 @@ Correctness contract:
 from __future__ import annotations
 
 import os
+import shutil
 import threading
 from pathlib import Path
 from typing import Any
@@ -61,6 +62,7 @@ std::tuple<torch::Tensor, torch::Tensor> int8_topk10(
 
 _MODULE: Any | None = None
 _MODULE_LOCK = threading.Lock()
+_MODULE_NAME = "qem_int8_dot"
 
 
 def _env_flag(name: str) -> bool:
@@ -70,6 +72,59 @@ def _env_flag(name: str) -> bool:
         "yes",
         "on",
     }
+
+
+def _build_directory() -> Path:
+    """Where load_inline puts the compiled extension."""
+    base = os.environ.get("TORCH_EXTENSIONS_DIR")
+    if base:
+        return Path(base).expanduser() / _MODULE_NAME
+    try:
+        from torch.utils.cpp_extension import _get_build_directory
+        return Path(_get_build_directory(_MODULE_NAME, False))
+    except Exception:  # pragma: no cover - torch internals changed
+        return Path.home() / ".cache" / "torch_extensions" / _MODULE_NAME
+
+
+def _has_shared_library(build_dir: Path) -> bool:
+    return any(build_dir.glob(f"{_MODULE_NAME}*.so")) or any(
+        build_dir.glob(f"{_MODULE_NAME}*.pyd")
+    )
+
+
+def _build_kernel(verbose: bool):
+    from torch.utils.cpp_extension import load_inline
+
+    return load_inline(
+        name=_MODULE_NAME,
+        cpp_sources=_CPP_DECLARATION,
+        cuda_sources=KERNEL_SOURCE.read_text(),
+        functions=["int8_scores", "int8_scores_tiled", "int8_topk10"],
+        extra_cuda_cflags=["-O3"],
+        with_cuda=True,
+        verbose=verbose,
+    )
+
+
+def _build_error(exc: BaseException) -> RuntimeError:
+    return RuntimeError(
+        "failed to build the INT8 CUDA kernels. Check that nvcc and "
+        "CUDA_HOME are available to this Python process, and set "
+        "TORCH_EXTENSIONS_DIR to a persistent directory to reuse the "
+        f"build cache. Source: {KERNEL_SOURCE}. Original error: {exc}"
+    )
+
+
+def _stale_cache(build_dir: Path, exc: BaseException) -> bool:
+    if not build_dir.is_dir():
+        return False
+    if not _has_shared_library(build_dir):
+        return True
+    message = str(exc).lower()
+    return (
+        "cannot open shared object file" in message
+        or "no such file or directory" in message
+    )
 
 
 def _load_extension():
@@ -84,25 +139,27 @@ def _load_extension():
         if not KERNEL_SOURCE.is_file():
             raise RuntimeError(f"kernel source not found: {KERNEL_SOURCE}")
 
-        from torch.utils.cpp_extension import load_inline
+        verbose = _env_flag("QEM_KERNEL_VERBOSE")
+        build_dir = _build_directory()
+        if _env_flag("QEM_FORCE_REBUILD") and build_dir.exists():
+            shutil.rmtree(build_dir, ignore_errors=True)
 
         try:
-            _MODULE = load_inline(
-                name="qem_int8_dot",
-                cpp_sources=_CPP_DECLARATION,
-                cuda_sources=KERNEL_SOURCE.read_text(),
-                functions=["int8_scores", "int8_scores_tiled", "int8_topk10"],
-                extra_cuda_cflags=["-O3"],
-                with_cuda=True,
-                verbose=_env_flag("QEM_KERNEL_VERBOSE"),
-            )
+            _MODULE = _build_kernel(verbose)
         except Exception as exc:  # pragma: no cover - depends on the GPU host
-            raise RuntimeError(
-                "failed to build the INT8 CUDA kernels. Check that nvcc and "
-                "CUDA_HOME are available to this Python process, and set "
-                "TORCH_EXTENSIONS_DIR to a persistent directory to reuse the "
-                f"build cache. Source: {KERNEL_SOURCE}. Original error: {exc}"
-            ) from exc
+            if not _stale_cache(build_dir, exc):
+                raise _build_error(exc) from exc
+
+            # A previous session can leave a version-stamped build directory
+            # without a .so (interrupted compile, changed ABI, deleted file).
+            # load_inline then trusts the cache and fails on import; clear it
+            # and rebuild once.
+            print(f"[qem] stale kernel cache at {build_dir}; rebuilding")
+            shutil.rmtree(build_dir, ignore_errors=True)
+            try:
+                _MODULE = _build_kernel(verbose)
+            except Exception as retry_exc:  # pragma: no cover
+                raise _build_error(retry_exc) from retry_exc
 
     return _MODULE
 

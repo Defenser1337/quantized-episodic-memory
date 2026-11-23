@@ -96,7 +96,7 @@ bench/
 tests/
   test_quant.py, test_memory.py
   test_cuda.py           20 GPU cases
-  test_fused_merge.py    4 CPU merge tests
+  test_fused_merge.py    7 CPU tests (merge + cache)
 notebooks/
   colab.ipynb     experiment runner (tests + benchmark)
   report.ipynb    tables, plots, error histograms
@@ -239,9 +239,9 @@ pip install -q gymnasium
 # 3. cache the kernel build
 export TORCH_EXTENSIONS_DIR=/content/torch_extensions
 
-# 4. verify the kernels (20 GPU + 4 merge tests)
+# 4. verify the kernels (20 GPU + 7 CPU tests)
 QEM_KERNEL_READY=1 python -m pytest tests/test_cuda.py tests/test_fused_merge.py -q -rs
-# expected: 24 passed; first run compiles ~30-60 s
+# expected: 27 passed; first run compiles ~30-60 s
 ```
 
 Local CPU check (no kernels):
@@ -426,6 +426,7 @@ Expected outcome:
 |---|---|
 | `int8_cuda` warns and returns `MemoryINT8` | `KERNEL_READY` is off, no GPU, or build failed; set `QEM_KERNEL_READY=1` before `import memory`; check `MemoryINT8CUDA.available()` |
 | Build error `nvcc` / `CUDA_HOME` | CPU runtime or missing toolkit; use Colab GPU; set `TORCH_EXTENSIONS_DIR` |
+| `.so: cannot open shared object file` | stale/incomplete build cache; rerun (the loader clears and rebuilds once) or set `QEM_FORCE_REBUILD=1` |
 | Rebuilds every run | `TORCH_EXTENSIONS_DIR` not persistent |
 | `D % 16 != 0` fallback | CUDA kernels need `D = 128/256` (multiple of 16); project to 128 |
 | `k > 10` | fused path falls back to `scores + torch.topk`; still correct |

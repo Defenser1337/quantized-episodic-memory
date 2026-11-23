@@ -57,7 +57,7 @@ def memories(keys, values, *, include_v1=True):
     candidate = MemoryINT8CUDA(device="cuda")
     candidate.add(keys, values)
     if not include_v1:
-        return reference, candidate
+        return reference, candidate, None
     ablation = MemoryINT8CUDAV1(device="cuda")
     ablation.add(keys, values)
     return reference, candidate, ablation
