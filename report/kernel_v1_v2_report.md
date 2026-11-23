@@ -1,15 +1,18 @@
 # Kernel v1 → v2: implementation report
 
-**Status:** Phase 3 (v1 + tiling) and Phase 4 (fused top-k v2) are implemented in
-`memory/kernels/int8_dot.cu` and `memory/int8_cuda.py`. v1 is measured on a T4;
-v1.1/v2 are written and covered by GPU tests, but their benchmark numbers are
-**not yet measured** — the local machine has no GPU or `nvcc`. This report
-separates measured facts from performance expectations.
+**Status:** Phase 3 (v1 + tiling) and Phase 4 (fused top-k v2) are implemented and
+measured on a Tesla T4 at commit `9ed32af` (`results/retrieval.csv` now contains
+v1, tiled v1.1 and fused v2 rows). v2 is 3.10× faster than v1 at
+`N = 1M, D = 256, batch = 64` with identical recall, but is still 2.19× slower
+than FP32 there. The local CPU suite is green; the GPU suite must still be
+logged as a clean 24-pass run.
 
 Related files:
 
 - `results/kernel_v1_validation.md` — measured v1 numbers on T4.
-- `results/retrieval.csv` — raw v1 benchmark rows.
+- `results/retrieval.csv` — raw v1, v1.1 and v2 benchmark rows.
+- `results/env.txt` — GPU / torch / CUDA fingerprint for the measured run.
+- `notebooks/report.ipynb` — tables, plots and histograms for v1.1/v2.
 - `memory/kernels/int8_dot.cu` — v1, tiled v1.1, fused v2 kernels.
 - `memory/int8_cuda.py` — dispatch, fused merge, `int8_cuda_v1` ablation.
 - `tests/test_cuda.py`, `tests/test_fused_merge.py` — correctness tests.
@@ -94,6 +97,11 @@ v1.1    : ceil(Q / 8) · N · D bytes
 At `Q = 64, N = 1M, D = 256` that is 16 GB → 2 GB, a theoretical 6.4 ms at
 320 GB/s. Shared memory is 16 KB for `D = 256` (8 KB for `D = 128`), so four
 256-thread blocks fit per SM on a T4.
+
+Measured v1.1 is **54.09 ms** at that point (2.53× better than v1), not the
+6.4 ms bound: achieved bandwidth, shared-memory staging, the per-row warp
+reduction and the `[Q, N]` write/top-k path leave a large gap. v2 (below) cuts
+it to 44.09 ms.
 
 ### Kernel walkthrough
 
@@ -231,8 +239,12 @@ candidates:    4 · Q · ceil(N/4096) · 10 bytes (+ indices)
 ```
 
 At `Q = 64, N = 1M, D = 256` the key traffic is again 2 GB; the 256 MB score
-matrix and its top-k read disappear. Expected effect: v2 should be close to
-v1.1 on key traffic and better wherever `torch.topk` over `[Q, N]` dominated.
+matrix and its top-k read disappear. Measured at that point: v2 is **44.09 ms**
+vs v1.1 54.09 ms (1.23×) and v1 136.66 ms (3.10×). Fusion helps, but the dot
+product and per-row top-k still dominate; v2 remains 2.19× slower than FP32.
+At small `N` (10k, batch = 64, D = 128) v2 is 2.69 ms vs v1.1 0.49 ms — fused
+top-k overhead dominates, so the dispatch threshold should be raised to
+`N ≈ 100k` (see “What remains”).
 
 ### Fallbacks
 
@@ -280,20 +292,21 @@ cover the candidate merge (top-k selection, sentinel filtering, `k = 0`, bad
 shapes). A `g++ -fsyntax-only` pass with CUDA/torch stubs checks the C++ side
 but is not a substitute for `nvcc`.
 
-### GPU (T4, to run)
+### GPU (T4)
 
 ```bash
 # 1. correctness; first run compiles ~30–60 s
-QEM_KERNEL_READY=1 python -m pytest tests/test_cuda.py -q -rs
+QEM_KERNEL_READY=1 python -m pytest tests/test_cuda.py tests/test_fused_merge.py -q -rs
 
-# 2. benchmark all paths
+# 2. benchmark all paths (this produced the rows at commit 9ed32af)
 QEM_KERNEL_READY=1 python bench/run_retrieval.py \
     --n 10000 100000 500000 1000000 \
     --dim 128 256 --batch 1 64 --k 10 --iters 50 \
     --variants fp32 fp16 int8 int8_cuda_v1 int8_cuda
 ```
 
-Expected GPU test coverage:
+The benchmark rows are committed; the final test log still needs to be attached
+to the report. Test coverage:
 
 - v1 and tiled scores vs `MemoryINT8` on `D = 128/256`, `Q = 1/4/8/16/64`,
   grid tails, zero rows, `D = 120` fallback, empty and non-contiguous queries;
@@ -307,33 +320,59 @@ If a fused test fails, check in this order: candidate `-1` indices in the final
 top-k (should not happen for `k ≤ N`), `Q < 8` or `N < 1024` not falling back,
 `k > 10` not falling back, and shared-memory staging of the last tail rows.
 
-### What we expect (not yet measured)
+### Measured v1.1 / v2 (commit `9ed32af`, T4)
 
-| N = 1M, D = 256, batch = 64 | v1 (measured) | v1.1 (model) | v2 (model) |
-|---|---:|---:|---:|
-| key traffic | 16 GB | 2 GB | 2 GB |
-| score matrix write/read | 256 MB × 2 | 256 MB × 2 | none |
-| latency | 136.66 ms | ~10–20 ms | ~8–15 ms |
+`N = 1M, D = 256, k = 10`, p50 ms:
 
-The model assumes 320 GB/s and 50–70% achieved bandwidth. These are targets to
-verify, not results. At batch = 1 the dispatch stays on v1, so the measured
-`2.11 ms` at `N = 1M, D = 256` should be unchanged.
+| batch | FP32 | FP16 | INT8 PyTorch | v1 (`b01b95c`) | v1.1 tiled + topk | v2 fused |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 4.27 | 2.37 | 18.89 | 2.11 | 1.97 | 1.98 |
+| 64 | **20.15** | **11.67** | 31.57 | 136.66 | 54.09 | **44.09** |
+
+At `N = 1M, D = 128, batch = 64`: FP32 12.28, FP16 10.22, INT8 PyTorch 19.28,
+v1 89.74, v1.1 39.41, v2 29.18 ms.
+
+Reading:
+
+- At `batch = 1` both CUDA variants take the v1 path (`Q < 8`), so their
+  numbers are the historical v1 numbers within noise: ~2.15× faster than FP32
+  and ~9.5× faster than INT8 PyTorch at `N = 1M, D = 256`.
+- At `batch = 64` tiling gives **2.53×** over v1 (136.66 → 54.09 ms), and
+  fusion adds another **1.23×** (54.09 → 44.09 ms). Overall v2 is **3.10×**
+  faster than v1.
+- v2 is still **2.19× slower than FP32** and 3.78× slower than FP16 at the
+  largest config. This is the honest negative result: the naive fused kernel
+  closes the gap to v1, not to cuBLAS. Tiling/fusion alone do not recover the
+  cuBLAS-level reuse and occupancy at batch = 64.
+- At `N = 100k, D = 256, batch = 64`: v1 12.48, v1.1 4.99, v2 4.38 ms
+  (2.85× over v1); nblocks = 25, candidates = 250/query.
+- At `N = 10k, D = 128, batch = 64`: v1.1 0.49 ms, v2 2.69 ms. Fused top-k
+  overhead is too high at small N; raise the fused threshold to ~100k.
+- Recall@10 and `score_err` are identical between `int8_cuda_v1` and
+  `int8_cuda` in every row (max difference 0): fusion changed selection, not
+  the score math. Memory footprint is identical (251.8 MB at `N = 1M, D = 256`).
+- The earlier 10–20 ms model was optimistic by ~3×; the measured 44–54 ms is
+  consistent with shared-memory staging, per-row reductions, top-k insertion
+  and imperfect achieved bandwidth, not with a pure 2 GB / 320 GB/s bound.
 
 ## 7. What remains
 
-1. **Measure v1.1/v2 on T4** and append rows with `int8_cuda_v1`/`int8_cuda`;
-   then replace the model table above with measured numbers.
-2. **Tune `Q_TILE`** (8 vs 16) and the fused stage size; one change at a time,
-   with a benchmark after each.
-3. **Final grid / plots / report notebook** (Phase 5, M4): 3 repeats, median,
+1. **Raise the fused threshold** to `N ≈ 100k` (`FUSED_MIN_N`), because v2
+   loses to v1.1 at `N = 10k` (2.69 vs 0.49 ms). Add a GPU test that exercises
+   fused top-k at `N = 100k` after the change.
+2. **Tune `Q_TILE`** (8 vs 16), the fused stage size and the top-k insertion
+   path; one change at a time, with a benchmark after each.
+3. **Close the gap to cuBLAS at batch = 64** or document why it is out of
+   scope. Current state: 44.09 ms vs FP32 20.15 ms at `N = 1M, D = 256`.
+4. **Final grid / plots / report notebook** (Phase 5, M4): 3 repeats, median,
    latency vs N for batch 1/64, speedup, footprint, recall/error, v1 vs v1.1
-   vs v2.
-4. **Phase 6**: wire `MemoryINT8CUDA` into the RL agent as a drop-in memory
+   vs v2. `notebooks/report.ipynb` already builds these from the committed CSV.
+5. **Phase 6**: wire `MemoryINT8CUDA` into the RL agent as a drop-in memory
    (same shapes/device, `add` on GPU, no syncs inside a step).
-5. **Stretch (Phase 7)**: `__dp4a` is deliberately deferred. It quantizes the
+6. **Stretch (Phase 7)**: `__dp4a` is deliberately deferred. It quantizes the
    query as well, adds recall noise, and needs its own accuracy measurement; it
-   is not on the critical path and cannot be honestly evaluated without a GPU
-   session. FAISS-GPU, real embeddings and CUDA Graphs remain stretch items.
+   is not on the critical path. FAISS-GPU, real embeddings and CUDA Graphs
+   remain stretch items.
 
 ## 8. Why the design is shaped this way
 

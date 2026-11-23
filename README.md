@@ -57,11 +57,11 @@ Phases 0–4 are implemented: shared `Memory` contract, FP32 / FP16 / INT8
 PyTorch references, symmetric per-row INT8 quantization, retrieval benchmark,
 kernel v1 (one warp per pair), tiled v1.1 (8 queries per block, keys staged in
 shared memory) and fused top-k v2 (per-query top-10 candidates in registers,
-merged on the host). On a T4, v1 gives 1.2–2.25× over FP32 and 4.3–9.8× over
-the INT8 PyTorch reference at `batch = 1` and `N ≥ 100k`, with identical
-recall. Tiling and v2 target the `batch = 64` regression where v1 re-reads keys
-per query. The v1.1/v2 GPU validation and final grid are the next step; see
-`report/kernel_v1_v2_report.md`.
+merged on the host). On a T4, at `N = 1M, D = 256, batch = 64` v2 is 3.10×
+faster than v1 and 1.23× faster than v1.1, with identical recall; it is still
+2.19× slower than FP32 there. At `batch = 1` both CUDA variants take the v1
+path and beat FP32 by ~2.15× and INT8 PyTorch by ~9.5×. See
+`report/kernel_v1_v2_report.md` and `notebooks/report.ipynb`.
 
 This branch covers the memory/quantization/CUDA part only.
 
@@ -118,21 +118,37 @@ python bench/run_agent.py --env CartPole-v1 --memory fp32 fp16 int8 int8_cuda --
 ## Results
 
 Preliminary, Tesla T4 (`sm_75`), `N = 1M`, `D = 256`, `k = 10`. Latency is
-median p50 at `batch = 1`; recall@10 is measured at `batch = 64` (one query is
-too noisy: one flipped near-tie reads as recall 0.9). Raw rows:
-`results/retrieval.csv`; analysis: `results/kernel_v1_validation.md`.
+median p50; recall@10 is measured at `batch = 64` (one query is too noisy: one
+flipped near-tie reads as recall 0.9). Raw rows: `results/retrieval.csv`;
+analysis: `results/kernel_v1_validation.md` and
+`report/kernel_v1_v2_report.md`.
 
-| Variant | Memory (MB) | Latency, N=1M, bs=1 (ms) | Recall@10 | Mean reward |
+`batch = 1`:
+
+| Variant | Memory (MB) | Latency (ms) | Recall@10 | Mean reward |
 |---|---:|---:|---:|---|
-| FP32 | 980.4 | 4.28 | 1.000 | — |
-| FP16 | 492.1 | 2.43 | 0.992 | — |
-| INT8 (PyTorch) | 251.8 | 19.04 | 0.975 | — |
-| INT8 (CUDA kernel) | 251.8 | 2.11 | 0.975 | — |
+| FP32 | 980.4 | 4.27 | 1.000 | — |
+| FP16 | 492.1 | 2.37 | 0.992 | — |
+| INT8 (PyTorch) | 251.8 | 18.89 | 0.975 | — |
+| INT8 CUDA v1 (historical) | 251.8 | 2.11 | 0.975 | — |
+| INT8 CUDA v1.1 (tiled + topk) | 251.8 | 1.97 | 0.975 | — |
+| INT8 CUDA v2 (fused top-k) | 251.8 | 1.98 | 0.975 | — |
 
-At `batch = 64` the original v1 was slower than FP32 (0.15× at `N = 1M`): it
-re-read every key row per query. Tiling and fused top-k v2 are implemented to
-fix this; their measured numbers are pending. The negative v1 result stays in
-the report because it motivates the optimization.
+`batch = 64`, where tiling and fusion matter:
+
+| Variant | Latency (ms) | vs FP32 |
+|---|---:|---:|
+| FP32 | **20.15** | 1.00× |
+| FP16 | **11.67** | 1.73× faster |
+| INT8 (PyTorch) | 31.57 | 0.64× |
+| INT8 CUDA v1 (historical) | 136.66 | 0.15× |
+| INT8 CUDA v1.1 (tiled + topk) | 54.09 | 0.37× |
+| INT8 CUDA v2 (fused top-k) | 44.09 | 0.46× |
+
+v2 is 3.10× faster than v1 and 1.23× faster than v1.1, but still loses to
+cuBLAS at batch = 64. At `N = 10k, D = 128, batch = 64` fused overhead
+dominates (2.69 ms vs v1.1 0.49 ms), so `FUSED_MIN_N` should be raised to
+~100k. This negative result is kept in the report.
 
 ## Expected findings and limitations
 

@@ -95,7 +95,20 @@ v1 is correct and the batch = 1 regime shows the intended win. The kernel is
 not yet competitive at batch = 64 by design; that is the tiling/fused-top-k
 part of the plan, not a correctness issue.
 
-Tiled v1.1 and fused top-k v2 are implemented after these measurements; their
-design and expected performance are in `report/kernel_v1_v2_report.md`. Their
-T4 numbers must be appended to `results/retrieval.csv` before v1.1/v2 are
-called validated.
+## Follow-up: tiled v1.1 and fused v2 (commit `9ed32af`)
+
+Same T4, `N = 1M, D = 256, k = 10`, p50 ms:
+
+| batch | FP32 | FP16 | INT8 PyTorch | v1 | v1.1 tiled + topk | v2 fused |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 4.27 | 2.37 | 18.89 | 2.11 | 1.97 | 1.98 |
+| 64 | 20.15 | 11.67 | 31.57 | 136.66 | 54.09 | 44.09 |
+
+- Tiling: 136.66 → 54.09 ms (2.53×); fusion: 54.09 → 44.09 ms (1.23×);
+  overall v2 is 3.10× faster than v1.
+- v2 is still 2.19× slower than FP32 at batch = 64. Recall@10 and `score_err`
+  are identical between v1.1 and v2 (max difference 0); memory is identical.
+- At `N = 10k, D = 128, batch = 64` v2 is 2.69 ms vs v1.1 0.49 ms: fused
+  overhead dominates, so `FUSED_MIN_N` should be raised to ~100k.
+- Raw rows: `results/retrieval.csv`; analysis:
+  `report/kernel_v1_v2_report.md`, `notebooks/report.ipynb`.
