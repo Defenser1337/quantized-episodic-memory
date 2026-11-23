@@ -200,7 +200,8 @@ FP16 на этом конфиге. При `N = 10k` fused overhead домини�
 **Статус:** код готов: `add` квантует на GPU, `query` запускает fused-ядро и
 `torch.topk` по кандидатам без `synchronize`, значения/индексы в том же
 формате. Осталось прогнать с реальным RL-агентом (это часть Person B) и снять
-reward/steps-per-second.
+reward/steps-per-second. Инструкция для коллеги:
+`docs/PHASE6_RL_INTEGRATION.md`.
 
 ---
 

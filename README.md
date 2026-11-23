@@ -48,6 +48,7 @@ quantized-episodic-memory/
 ├── results/           # CSV files (plots are regenerated locally)
 ├── report/            # Final report
 ├── docs/PLAN.md       # Ordered work plan (quantization + CUDA kernel)
+├── docs/PHASE6_RL_INTEGRATION.md  # RL hand-off: API, usage, experiment protocol
 └── README.md
 ```
 
