@@ -44,7 +44,7 @@ quantized-episodic-memory/
 │   └── kernels/       # CUDA sources (int8_dot.cu, top-k later)
 ├── bench/             # Retrieval benchmark and timing utilities
 ├── tests/             # Contract, quantization and kernel-vs-reference tests
-├── notebooks/         # colab.ipynb — GPU runner
+├── notebooks/         # colab.ipynb (runner), report.ipynb (tables/plots/histograms)
 ├── results/           # CSV files (plots are regenerated locally)
 ├── report/            # Final report
 ├── docs/PLAN.md       # Ordered work plan (quantization + CUDA kernel)

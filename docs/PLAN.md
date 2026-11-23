@@ -146,6 +146,9 @@ recall совпадают с INT8-референсом. Latency снята: пр
 ## Фаза 5. Финальные эксперименты (1–2 ч)
 
 - [ ] Полная сетка для всех вариантов, 3 повтора, медиана.
+- [x] `notebooks/report.ipynb` — таблицы, графики и гистограммы по
+      `int8_cuda_v1`/`int8_cuda`; читает `results/retrieval.csv`, GPU-секции
+      запускаются в Colab.
 - [ ] Графики: latency vs N (log-x) для batch 1 и 64; speedup vs FP32;
       memory footprint; recall@k и score error; v1 vs v2.
 - [ ] Заполнить таблицу в README и Results в `report/`.

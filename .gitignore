@@ -11,3 +11,8 @@ dist/
 # Benchmark artifacts that should not be committed (CSVs are committed on purpose)
 results/*.png
 results/*.pdf
+
+# Regenerated report artifacts and the local load_inline cache
+report/figs/
+results/report_artifacts/
+.torch_extensions/
