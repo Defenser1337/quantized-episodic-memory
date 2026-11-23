@@ -92,6 +92,21 @@ def _has_shared_library(build_dir: Path) -> bool:
     )
 
 
+def _reset_jit_versioner() -> None:
+    """Forget torch's in-process 'this extension is built' state.
+
+    ``load_inline`` keeps a JIT_EXTENSION_VERSIONER entry per module name. If a
+    build directory is deleted after a failed import, a retry in the same
+    process would otherwise skip the build and fail on the missing .so again.
+    """
+    try:
+        from torch.utils.cpp_extension import JIT_EXTENSION_VERSIONER
+
+        JIT_EXTENSION_VERSIONER.entries.pop(_MODULE_NAME, None)
+    except Exception:  # pragma: no cover - torch internals changed
+        pass
+
+
 def _build_kernel(verbose: bool):
     from torch.utils.cpp_extension import load_inline
 
@@ -141,8 +156,10 @@ def _load_extension():
 
         verbose = _env_flag("QEM_KERNEL_VERBOSE")
         build_dir = _build_directory()
-        if _env_flag("QEM_FORCE_REBUILD") and build_dir.exists():
+        force = _env_flag("QEM_FORCE_REBUILD")
+        if force or (build_dir.exists() and not _has_shared_library(build_dir)):
             shutil.rmtree(build_dir, ignore_errors=True)
+            _reset_jit_versioner()
 
         try:
             _MODULE = _build_kernel(verbose)
@@ -152,10 +169,11 @@ def _load_extension():
 
             # A previous session can leave a version-stamped build directory
             # without a .so (interrupted compile, changed ABI, deleted file).
-            # load_inline then trusts the cache and fails on import; clear it
-            # and rebuild once.
+            # load_inline then trusts the cache and fails on import; clear the
+            # directory and its in-process version entry, then rebuild once.
             print(f"[qem] stale kernel cache at {build_dir}; rebuilding")
             shutil.rmtree(build_dir, ignore_errors=True)
+            _reset_jit_versioner()
             try:
                 _MODULE = _build_kernel(verbose)
             except Exception as retry_exc:  # pragma: no cover

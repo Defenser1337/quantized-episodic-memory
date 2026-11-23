@@ -284,10 +284,10 @@ before tiling; comparing them with `int8_cuda_v1` isolates tiling, and
 ### Local (CPU)
 
 ```
-32 passed, 20 skipped
+34 passed, 20 skipped
 ```
 
-The 20 skipped tests are the CUDA suite (no GPU/`nvcc` here). The 7 CPU tests
+The 20 skipped tests are the CUDA suite (no GPU/`nvcc` here). The 9 CPU tests
 cover the candidate merge and the build-cache recovery (top-k selection, sentinel filtering, `k = 0`, bad
 shapes). A `g++ -fsyntax-only` pass with CUDA/torch stubs checks the C++ side
 but is not a substitute for `nvcc`.

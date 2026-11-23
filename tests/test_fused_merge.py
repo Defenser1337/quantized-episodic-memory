@@ -84,3 +84,58 @@ def test_stale_cache_detects_missing_shared_library(tmp_path):
 
 def test_stale_cache_ignores_missing_directory(tmp_path):
     assert _stale_cache(tmp_path / "does-not-exist", RuntimeError("boom")) is False
+
+
+def test_load_extension_clears_incomplete_cache(monkeypatch, tmp_path):
+    import memory.int8_cuda as ic
+
+    build_dir = tmp_path / ic._MODULE_NAME
+    build_dir.mkdir()  # version-stamped directory, but no shared library
+
+    calls = []
+    resets = []
+
+    def fake_build(verbose):
+        calls.append(verbose)
+        return object()
+
+    monkeypatch.setattr(ic, "_MODULE", None)
+    monkeypatch.setattr(ic, "_build_directory", lambda: build_dir)
+    monkeypatch.setattr(ic, "_build_kernel", fake_build)
+    monkeypatch.setattr(ic, "_reset_jit_versioner", lambda: resets.append(True))
+
+    assert ic._load_extension() is not None
+    assert len(calls) == 1
+    assert resets
+    assert not build_dir.exists()
+
+
+def test_load_extension_rebuilds_after_stale_cache(monkeypatch, tmp_path):
+    import memory.int8_cuda as ic
+
+    build_dir = tmp_path / ic._MODULE_NAME
+    build_dir.mkdir()
+    (build_dir / f"{ic._MODULE_NAME}.so").write_bytes(b"")  # corrupt/stale .so
+
+    calls = []
+    resets = []
+
+    def fake_build(verbose):
+        calls.append(verbose)
+        if len(calls) == 1:
+            raise ImportError(
+                "cannot open shared object file: No such file or directory"
+            )
+        return object()
+
+    monkeypatch.setattr(ic, "_MODULE", None)
+    monkeypatch.setattr(ic, "_build_directory", lambda: build_dir)
+    monkeypatch.setattr(ic, "_build_kernel", fake_build)
+    monkeypatch.setattr(ic, "_reset_jit_versioner", lambda: resets.append(True))
+
+    module = ic._load_extension()
+
+    assert module is not None
+    assert len(calls) == 2
+    assert resets
+    assert not build_dir.exists()

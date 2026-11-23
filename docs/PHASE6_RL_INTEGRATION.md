@@ -96,7 +96,7 @@ bench/
 tests/
   test_quant.py, test_memory.py
   test_cuda.py           20 GPU cases
-  test_fused_merge.py    7 CPU tests (merge + cache)
+  test_fused_merge.py    9 CPU tests (merge + cache)
 notebooks/
   colab.ipynb     experiment runner (tests + benchmark)
   report.ipynb    tables, plots, error histograms
@@ -239,9 +239,9 @@ pip install -q gymnasium
 # 3. cache the kernel build
 export TORCH_EXTENSIONS_DIR=/content/torch_extensions
 
-# 4. verify the kernels (20 GPU + 7 CPU tests)
+# 4. verify the kernels (20 GPU + 9 CPU tests)
 QEM_KERNEL_READY=1 python -m pytest tests/test_cuda.py tests/test_fused_merge.py -q -rs
-# expected: 27 passed; first run compiles ~30-60 s
+# expected: 29 passed; first run compiles ~30-60 s
 ```
 
 Local CPU check (no kernels):
