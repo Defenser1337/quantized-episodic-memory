@@ -6,7 +6,9 @@ numpy>=1.26
 pandas>=2.0
 matplotlib>=3.8
 pytest>=8.0
+ninja>=1.11
 
 # Optional extras
+# gymnasium>=0.29          # Phase 6 RL
 # sentence-transformers>=2.2  # real text embeddings
 # faiss-cpu>=1.7           # external reference (stretch)

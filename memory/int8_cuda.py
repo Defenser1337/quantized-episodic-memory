@@ -122,12 +122,15 @@ def _build_kernel(verbose: bool):
 
 
 def _build_error(exc: BaseException) -> RuntimeError:
-    return RuntimeError(
+    message = (
         "failed to build the INT8 CUDA kernels. Check that nvcc and "
         "CUDA_HOME are available to this Python process, and set "
         "TORCH_EXTENSIONS_DIR to a persistent directory to reuse the "
-        f"build cache. Source: {KERNEL_SOURCE}. Original error: {exc}"
+        f"build cache. Source: {KERNEL_SOURCE}."
     )
+    if "ninja" in str(exc).lower():
+        message += " Ninja is missing: run `pip install ninja`."
+    return RuntimeError(f"{message} Original error: {exc}")
 
 
 def _stale_cache(build_dir: Path, exc: BaseException) -> bool:

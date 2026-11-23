@@ -85,7 +85,7 @@ compiled kernel between sessions.
 ```bash
 git clone https://github.com/<user>/quantized-episodic-memory.git
 cd quantized-episodic-memory
-pip install torch gymnasium numpy pandas matplotlib
+pip install torch gymnasium numpy pandas matplotlib ninja
 # optional
 pip install faiss-cpu sentence-transformers
 ```
