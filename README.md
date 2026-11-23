@@ -151,6 +151,10 @@ cuBLAS at batch = 64. At `N = 10k, D = 128, batch = 64` fused overhead
 dominates (2.69 ms vs v1.1 0.49 ms), so `FUSED_MIN_N` should be raised to
 ~100k. This negative result is kept in the report.
 
+![Latency vs N, D=256](report/figures/latency_d256.png)
+
+![Error histograms for tiled v1.1 and fused v2](report/figures/error_histograms.png)
+
 ## Expected findings and limitations
 
 - No speedup is expected for small memories (below roughly 50k entries) because kernel launch overhead dominates.

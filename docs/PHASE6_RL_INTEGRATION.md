@@ -8,6 +8,9 @@ Repository: `quantized-episodic-memory` (private).
 Owner of the memory/CUDA part: Ivan (`Defenser1337`).
 Owner of the RL part: Darweshi.
 
+Pinned handoff version: git tag `phase6-handoff`. Start from that tag (or its
+branch) so the API and experiment protocol match this document.
+
 ---
 
 ## 0. What Phase 6 means
