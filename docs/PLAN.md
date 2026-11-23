@@ -11,6 +11,29 @@ GPU-раннер: **Google Colab (T4, `sm_75`)**. Локальная машин�
 
 ---
 
+## Текущий статус и что осталось
+
+Закрыто: Phase 0–4 (v1, tiled v1.1, fused v2), M1–M3, M5. Данные на T4 лежат в
+`results/retrieval.csv` (commit `9ed32af`), `results/env.txt` обновлён,
+`notebooks/report.ipynb` строит таблицы/графики/гистограммы из коробки.
+
+Осталось, по приоритету:
+
+- [ ] **Tuning Phase 3.1/4:** поднять `FUSED_MIN_N` до ~100k (при `N = 10k`
+      v2 = 2.69 мс против 0.49 мс у v1.1) и добавить GPU-тест fused на
+      `N = 100k`; проверить `Q_TILE=8/16` и размер stage.
+- [ ] **Phase 5 / M4:** контролируемая сетка `3 повтора × 50 итераций`,
+      зафиксировать `iters/warmup` в CSV (сейчас колонок нет), обновить
+      финальные PNG/README/Results.
+- [ ] **Лог тестов:** сохранить зелёный прогон 20 GPU-кейсов + 4 merge
+      (сейчас есть только косвенное подтверждение через recall/score_err).
+- [ ] **Phase 6:** интегрировать `MemoryINT8CUDA` в RL-агента (код drop-in
+      готов, прогона с агентом нет).
+- [ ] **Phase 7 / M6 (stretch):** `__dp4a`, FAISS-GPU, реальные эмбеддинги,
+      CUDA Graphs, 4-bit.
+
+---
+
 ## Фаза 0. Инфраструктура (0.5–1 ч) — сделано в скелете
 
 - [x] `Memory`-контракт в `memory/base.py` (`add`/`query`/`scores`).
@@ -23,8 +46,8 @@ GPU-раннер: **Google Colab (T4, `sm_75`)**. Локальная машин�
       (30–60 с на итерацию).
 
 **Статус:** закрыто на T4: torch `2.14.1+cu130`, CUDA 13.0, `sm_75`.
-`results/env.txt` снят на `bf3d0e5`, бенчмарк — на `b01b95c` (исходники ядра
-те же). GPU виден, `pytest` в Colab зелёный.
+`results/env.txt` снят на `9ed32af` (бенчмарк v1/v1.1/v2). GPU виден, тесты
+запускаются; финальный зелёный лог 24 тестов ещё нужно приложить.
 
 **Готово, когда:** `pytest` зелёный в Colab, GPU виден, снят baseline.
 
@@ -152,19 +175,32 @@ FP16 на этом конфиге. При `N = 10k` fused overhead домини�
 - [x] `notebooks/report.ipynb` — таблицы, графики и гистограммы по
       `int8_cuda_v1`/`int8_cuda`; читает `results/retrieval.csv`, GPU-секции
       запускаются в Colab.
-- [ ] Графики: latency vs N (log-x) для batch 1 и 64; speedup vs FP32;
-      memory footprint; recall@k и score error; v1 vs v2.
-- [ ] Заполнить таблицу в README и Results в `report/`.
-- [ ] Записать негативные результаты: где ядро проигрывает cuBLAS, где
+- [x] Графики: latency vs N (log-x) для batch 1 и 64; speedup vs FP32;
+      memory footprint; recall@k и score error; v1 vs v2. Строятся ноутбуком;
+      статические PNG не коммитятся.
+- [x] Заполнить таблицу в README и Results в `report/`.
+- [x] Записать негативные результаты: где ядро проигрывает cuBLAS, где
       доминирует launch overhead, цена `__dp4a` в recall.
+
+**Статус:** почти закрыто. В CSV 212 строк и 5 вариантов (v1 + v1.1 + v2), но
+это не контролируемые `3 повтора × 50 итераций`, и `iters/warmup` в схеме CSV
+отсутствуют. README, технический отчёт и `report.ipynb` заполнены; негативные
+результаты (v2 медленнее FP32 при batch = 64, fused overhead при N = 10k)
+зафиксированы. Для M4 осталось: 3 повтора, финальные PNG и Results в
+`report/`.
 
 ---
 
 ## Фаза 6. Готовность интерфейса к RL (0.5 ч)
 
-- [ ] `MemoryINT8CUDA` — drop-in замена: те же формы, device, `add` на GPU,
+- [x] `MemoryINT8CUDA` — drop-in замена: те же формы, device, `add` на GPU,
       без синхронизаций внутри шага.
-- [ ] Fallback `int8_cuda → int8` (уже есть в `build_memory`).
+- [x] Fallback `int8_cuda → int8` (уже есть в `build_memory`).
+
+**Статус:** код готов: `add` квантует на GPU, `query` запускает fused-ядро и
+`torch.topk` по кандидатам без `synchronize`, значения/индексы в том же
+формате. Осталось прогнать с реальным RL-агентом (это часть Person B) и снять
+reward/steps-per-second.
 
 ---
 
@@ -194,6 +230,10 @@ M5 закрыт по критерию «recall v2 = recall v1, latency ниже 
 `N ≥ 100k`»: на `N = 1M, D = 256, batch = 64` 44.09 мс против 136.66 мс.
 Негативный результат (v2 медленнее FP32 при batch = 64) остаётся в отчёте.
 
+M4 пока открыт: `report.ipynb` и README готовы, но нужна контролируемая сетка
+`3 повтора × 50 итераций` с зафиксированными `iters/warmup` и финальными
+фигурами/Results в `report/`.
+
 Если M3 не закрыт — откат к минимуму из `PROJECT.md` (INT8 в PyTorch +
 неоптимизированный v1), без героизма.
 
@@ -222,9 +262,13 @@ M5 закрыт по критерию «recall v2 = recall v1, latency ниже 
 | `memory/base.py` | контракт, `topk_from_scores`, footprint |
 | `memory/quant.py` | квантизация/dequant, ошибка |
 | `memory/fp32.py`, `fp16.py`, `int8.py` | референсы и baseline |
-| `memory/int8_cuda.py` | обёртка ядра, `KERNEL_READY` |
-| `memory/kernels/int8_dot.cu` | ядро v1 (TODO) |
+| `memory/int8_cuda.py` | обёртка ядра, диспетчеризация v1/v1.1/v2, `KERNEL_READY` |
+| `memory/kernels/int8_dot.cu` | ядра: v1, tiled v1.1, fused top-k v2 |
 | `bench/run_retrieval.py` | сетка, CSV, recall |
 | `bench/timing.py`, `bench/data.py` | CUDA events, данные |
 | `tests/test_quant.py`, `test_memory.py` | контракт и точность |
-| `tests/test_cuda.py` | ядро vs референс (skip до Фазы 3) |
+| `tests/test_cuda.py` | ядра vs референс (20 GPU-кейсов) |
+| `tests/test_fused_merge.py` | merge кандидатов top-k (CPU) |
+| `notebooks/colab.ipynb` | Colab-раннер: тесты + бенчмарк |
+| `notebooks/report.ipynb` | таблицы, графики, гистограммы v1.1/v2 |
+| `report/kernel_v1_v2_report.md` | технический отчёт по ядрам |
