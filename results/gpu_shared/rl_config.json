@@ -1,0 +1,55 @@
+{
+  "args": {
+    "env": "CartPole-v1",
+    "memory": [
+      "fp32",
+      "fp16",
+      "int8",
+      "int8_cuda"
+    ],
+    "seeds": [
+      0,
+      1,
+      2
+    ],
+    "episodes": 500,
+    "eval_episodes": 100,
+    "training_mode": "shared",
+    "device": "cuda",
+    "strict_cuda": true,
+    "dim": 128,
+    "k": 10,
+    "capacity": 10000,
+    "temperature": 0.02,
+    "bandwidth": 0.5,
+    "gamma": 0.99,
+    "epsilon_start": 1.0,
+    "epsilon_end": 0.05,
+    "epsilon_decay": 0.75,
+    "obs_scales": null,
+    "threads": 1,
+    "timing_iters": 30,
+    "warmup": 5,
+    "out_dir": "/content/qem_workspace/quantized-episodic-memory/results/colab_gpu_shared_20261126T181122Z"
+  },
+  "scales": [
+    2.4,
+    2.0,
+    0.2095,
+    2.0
+  ],
+  "source": {
+    "commit": "unknown",
+    "dirty": true,
+    "source_sha256": "6920f43e16d9810fa8111e223f057d799d0c6f2cb30b775b23b3122084115206"
+  },
+  "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+  "python": "3.13.16 (main, Oct  1 2026, 15:40:24) [GCC 13.3.0]",
+  "packages": {
+    "torch": "2.14.1+cu130",
+    "gymnasium": "1.4.0",
+    "numpy": "2.4.6",
+    "pandas": "2.2.3",
+    "matplotlib": "3.10.0"
+  }
+}

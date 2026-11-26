@@ -43,6 +43,7 @@ quantized-episodic-memory/
 ├── memory/            # Memory contract, FP32/FP16/INT8 variants, quantization
 │   └── kernels/       # CUDA sources (int8_dot.cu, top-k later)
 ├── bench/             # Retrieval benchmark and timing utilities
+├── rl/                # Fixed state encoder and Monte Carlo episodic agent
 ├── tests/             # Contract, quantization and kernel-vs-reference tests
 ├── notebooks/         # colab.ipynb (runner), report.ipynb (tables/plots/histograms)
 ├── results/           # CSV files (plots are regenerated locally)
@@ -64,7 +65,8 @@ faster than v1 and 1.23× faster than v1.1, with identical recall; it is still
 path and beat FP32 by ~2.15× and INT8 PyTorch by ~9.5×. See
 `report/kernel_v1_v2_report.md` and `notebooks/report.ipynb`.
 
-This branch covers the memory/quantization/CUDA part only.
+The RL runner is implemented in `bench/run_agent.py`; see
+`docs/RL_EXPERIMENTS.md` for the protocol, CPU results, and strict GPU commands.
 
 ## Development
 
@@ -79,6 +81,10 @@ python bench/run_retrieval.py --n 10000 --dim 128 --batch 1 4 --iters 20
 On Colab open `notebooks/colab.ipynb` and set `REPO_URL` to your fork. Set
 `TORCH_EXTENSIONS_DIR` to a persistent directory so `load_inline` caches the
 compiled kernel between sessions.
+
+For the RL GPU experiment, open `notebooks/rl_cuda_colab.ipynb`. It uses a
+source ZIP, strict CUDA checks, the full three-seed run, result validation,
+plots, and a downloadable result archive.
 
 ## Setup
 
@@ -100,9 +106,15 @@ python bench/run_retrieval.py --n 10000 100000 500000 1000000 --dim 128 --k 10
 
 # RL agent with different memory types
 python bench/run_agent.py --env CartPole-v1 --memory fp32 fp16 int8 int8_cuda --seeds 0 1 2
+python bench/plot_agent.py --input-dir results
 ```
 
-> Script names are placeholders and may change as the project develops.
+The agent defaults to shared FP32 training and frozen, paired evaluation across
+backends. To train each backend separately, pass `--training-mode independent`.
+For an actual custom-kernel comparison, use
+`QEM_KERNEL_READY=1 python bench/run_agent.py --device cuda --strict-cuda`.
+CPU runs label CUDA requests as INT8 reference fallbacks. Use a fresh
+`--out-dir` for each experiment; existing RL result files are never overwritten.
 
 ## Experiments
 
@@ -117,6 +129,29 @@ python bench/run_agent.py --env CartPole-v1 --memory fp32 fp16 int8 int8_cuda --
 - Metrics: mean reward, step time, steps/s.
 
 ## Results
+
+### RL-интеграция: результаты на GPU
+
+RL-часть реализована и проверена на Tesla T4 с настоящим
+`MemoryINT8CUDA`, без fallback. Контролируемый эксперимент использует одинаковые
+замороженные воспоминания для всех backend-вариантов: 3 seed, 500 обучающих и
+100 оценочных эпизодов на seed.
+
+| Backend | Средняя награда | Query, мс | Шагов/с | Память, MiB |
+|---|---:|---:|---:|---:|
+| FP32 | 320.25 ± 51.59 | 0.217 | 1486 | 9.842 |
+| FP16 | 315.13 ± 45.76 | 0.379 | 1298 | 4.959 |
+| INT8 PyTorch | 322.95 ± 56.27 | 0.418 | 1320 | 2.594 |
+| INT8 CUDA | 321.71 ± 55.34 | 0.233 | 1459 | 2.594 |
+
+CUDA-ядро ускоряет запрос относительно PyTorch INT8 в **1.79×** и сохраняет
+качество агента, используя в **3.79×** меньше памяти, чем FP32. На небольшой
+памяти CartPole FP32 всё ещё быстрее CUDA-ядра примерно на 7% по времени одного
+query; это ожидаемое ограничение проекта. Полный разбор на русском:
+[`report/rl_gpu_report_ru.md`](report/rl_gpu_report_ru.md). Исходные GPU-результаты:
+[`results/gpu_shared/`](results/gpu_shared/).
+
+### Retrieval benchmark
 
 Preliminary, Tesla T4 (`sm_75`), `N = 1M`, `D = 256`, `k = 10`. Latency is
 median p50; recall@10 is measured at `batch = 64` (one query is too noisy: one

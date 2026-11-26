@@ -1,0 +1,55 @@
+{
+  "args": {
+    "env": "CartPole-v1",
+    "memory": [
+      "fp32",
+      "fp16",
+      "int8",
+      "int8_cuda"
+    ],
+    "seeds": [
+      0,
+      1,
+      2
+    ],
+    "episodes": 500,
+    "eval_episodes": 100,
+    "training_mode": "shared",
+    "device": "cpu",
+    "strict_cuda": false,
+    "dim": 128,
+    "k": 10,
+    "capacity": 10000,
+    "temperature": 0.02,
+    "bandwidth": 0.5,
+    "gamma": 0.99,
+    "epsilon_start": 1.0,
+    "epsilon_end": 0.05,
+    "epsilon_decay": 0.75,
+    "obs_scales": null,
+    "threads": 1,
+    "timing_iters": 30,
+    "warmup": 5,
+    "out_dir": "/Users/a1/Documents/Codex/2026-11-26/rl/quantized-episodic-memory/results"
+  },
+  "scales": [
+    2.4,
+    2.0,
+    0.2095,
+    2.0
+  ],
+  "source": {
+    "commit": "7470dfc092868d726997ac48fb3b95a5dddf422d",
+    "dirty": true,
+    "source_sha256": "6920f43e16d9810fa8111e223f057d799d0c6f2cb30b775b23b3122084115206"
+  },
+  "platform": "macOS-26.7.2-arm64-arm-64bit",
+  "python": "3.12.10 (main, Apr  8 2025, 11:35:47) [Clang 16.0.0 (clang-1600.0.26.6)]",
+  "packages": {
+    "torch": "2.15.0",
+    "gymnasium": "1.4.0",
+    "numpy": "2.5.5",
+    "pandas": "3.1.1",
+    "matplotlib": "3.11.2"
+  }
+}

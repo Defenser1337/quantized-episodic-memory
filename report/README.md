@@ -7,5 +7,10 @@
   `notebooks/report.ipynb`.
 - [Phase 6 RL integration guide](../docs/PHASE6_RL_INTEGRATION.md) — API,
   kernel dispatch, RL usage, caveats and the experiment protocol for Person B.
+- [RL experiment protocol](../docs/RL_EXPERIMENTS.md) — implemented agent,
+  controlled/independent experiments and measurement definitions.
+- `rl_cpu_report.md` — local three-seed CPU experiment and limitations.
+- [`rl_gpu_report_ru.md`](rl_gpu_report_ru.md) — итоговый отчёт по RL-интеграции
+  и эксперименту с настоящим CUDA-ядром на русском языке.
 - Draft sections for the final report: method (quantization + CUDA kernel),
   retrieval results (latency, footprint, recall@k), and limitations.
