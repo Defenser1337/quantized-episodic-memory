@@ -12,5 +12,7 @@
 - `rl_cpu_report.md` — local three-seed CPU experiment and limitations.
 - [`rl_gpu_report_ru.md`](rl_gpu_report_ru.md) — итоговый отчёт по RL-интеграции
   и эксперименту с настоящим CUDA-ядром на русском языке.
+- [`../notebooks/demo.ipynb`](../notebooks/demo.ipynb) — финальный демо-ноутбук:
+  квантование, retrieval, live CUDA-проверка, RL-метрики и live-RL.
 - Draft sections for the final report: method (quantization + CUDA kernel),
   retrieval results (latency, footprint, recall@k), and limitations.

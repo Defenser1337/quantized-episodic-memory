@@ -45,7 +45,7 @@ quantized-episodic-memory/
 ├── bench/             # Retrieval benchmark and timing utilities
 ├── rl/                # Fixed state encoder and Monte Carlo episodic agent
 ├── tests/             # Contract, quantization and kernel-vs-reference tests
-├── notebooks/         # colab.ipynb (runner), report.ipynb (tables/plots/histograms)
+├── notebooks/         # colab.ipynb (runner), report.ipynb (tables/plots), demo.ipynb (final demo)
 ├── results/           # CSV files (plots are regenerated locally)
 ├── report/            # Final report
 ├── docs/PLAN.md       # Ordered work plan (quantization + CUDA kernel)
@@ -150,6 +150,10 @@ CUDA-ядро ускоряет запрос относительно PyTorch INT
 query; это ожидаемое ограничение проекта. Полный разбор на русском:
 [`report/rl_gpu_report_ru.md`](report/rl_gpu_report_ru.md). Исходные GPU-результаты:
 [`results/gpu_shared/`](results/gpu_shared/).
+
+Финальный демо-ноутбук для защиты: [`notebooks/demo.ipynb`](notebooks/demo.ipynb).
+Он показывает квантование, retrieval-результаты, live-проверку CUDA-ядра,
+RL-метрики и короткий live-прогон агента на замороженной памяти.
 
 ### Retrieval benchmark
 
