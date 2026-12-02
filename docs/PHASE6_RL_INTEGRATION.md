@@ -211,8 +211,10 @@ In a notebook, set `os.environ["QEM_KERNEL_READY"] = "1"` **before**
 ### Dispatch (what actually runs)
 
 - `scores`: tiled v1.1 for `Q >= 8` and `D in {128, 256}`; v1 otherwise.
-- `query`: fused v2 when `Q >= 8`, `N >= 1024`, `k <= 10`, `D in {128, 256}`;
-  otherwise `scores + torch.topk`.
+- `query`: fused v2 when `Q >= 64` and `N >= 100000`, or when
+  `8 <= Q < 64` and `N >= 1000000`, with `k <= 10` and `D in {128, 256}`;
+  otherwise `scores + torch.topk`. The cutoffs reflect T4 measurements at
+  `Q=8` and `Q=64`; intermediate batches need separate measurements.
 - `D % 16 != 0` falls back to `MemoryINT8`.
 - For RL per-step `Q = 1`, you get the v1 kernel + `torch.topk`; this is
   expected and does not use fused v2.

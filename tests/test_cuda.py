@@ -6,7 +6,7 @@ kernels never land in experiments.
 
 Coverage:
 * v1 scores (Q < 8) and tiled v1.1 scores (Q >= 8), D = 128/256, grid tails;
-* fused top-k v2 (Q >= 8, N >= 1024, k <= 10) and its fallbacks;
+* fused top-k v2 correctness and batch-aware dispatch thresholds;
 * the ``int8_cuda_v1`` ablation (tiled scores + torch.topk);
 * zero rows, D = 120 fallback, empty batch, non-contiguous queries.
 """
@@ -16,6 +16,7 @@ from __future__ import annotations
 import pytest
 
 torch = pytest.importorskip("torch")
+import memory.int8_cuda as int8_cuda_impl  # noqa: E402
 
 from memory import (  # noqa: E402
     MemoryINT8,
@@ -120,7 +121,10 @@ def test_tiled_and_plain_scores_agree(monkeypatch):
         pytest.param(4096, 128, 16, 1, id="fused-k1"),
     ],
 )
-def test_fused_topk_matches_reference(n, d, q, k):
+def test_fused_topk_matches_reference(n, d, q, k, monkeypatch):
+    # Exercise the fused kernel itself independently of production dispatch.
+    monkeypatch.setattr(int8_cuda_impl, "FUSED_MIN_N", 1024)
+    monkeypatch.setattr(int8_cuda_impl, "FUSED_MIN_N_SMALL_BATCH", 1024)
     keys, values, queries = make_data(n=n, d=d, q=q)
     reference, candidate, _ = memories(keys, values, include_v1=False)
 
@@ -137,6 +141,34 @@ def test_fused_topk_matches_reference(n, d, q, k):
     # values are 0..N-1 in make_data, so this checks the gather path without
     # requiring identical indices when scores are tied.
     torch.testing.assert_close(actual.values, actual.idx.to(actual.values.dtype))
+
+
+def test_fused_dispatch_threshold():
+    candidate = MemoryINT8CUDA(device="cuda")
+    # _can_fuse only needs the stored key dimension; no kernel is launched.
+    candidate._keys = torch.empty((1, 128), dtype=torch.int8, device="cuda")
+    q8 = torch.empty((8, 128), device="cuda")
+    q64 = torch.empty((64, 128), device="cuda")
+    q7 = torch.empty((7, 128), device="cuda")
+
+    assert not candidate._can_fuse(q64, 99_999, 10)
+    assert candidate._can_fuse(q64, 100_000, 10)
+    assert not candidate._can_fuse(q8, 100_000, 10)
+    assert not candidate._can_fuse(q8, 999_999, 10)
+    assert candidate._can_fuse(q8, 1_000_000, 10)
+    assert not candidate._can_fuse(q7, 1_000_000, 10)
+
+
+def test_fused_topk_matches_reference_at_dispatch_threshold():
+    keys, values, queries = make_data(n=100_000, d=128, q=64)
+    reference, candidate, _ = memories(keys, values, include_v1=False)
+
+    assert candidate._can_fuse(queries, 100_000, 10)
+    expected = reference.query(queries, 10)
+    actual = candidate.query(queries, 10)
+
+    assert topk_overlap(actual.idx, expected.idx) > 0.999
+    torch.testing.assert_close(actual.scores, expected.scores, rtol=1e-5, atol=1e-4)
 
 
 def test_v1_ablation_matches_reference():

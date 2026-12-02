@@ -1,0 +1,10 @@
+timestamp_utc=2026-12-01T20:42:21.611229+00:00
+source_branch=codex/fused-v2-dispatch
+source_revision=codex/fused-v2-dispatch@0f286fa+local-changes
+source_info=branch=codex/fused-v2-dispatch; base_commit=0f286fa; source_revision=codex/fused-v2-dispatch@0f286fa+local-changes; working_tree=Includes current local edits and notebook.; excluded=.git,.venv,.pytest_cache,__pycache__,*.pyc,.DS_Store; modified_files:; M README.md;  M docs/PHASE6_RL_INTEGRATION.md;  M docs/PLAN.md;  M memory/int8_cuda.py;  M notebooks/demo.ipynb;  M report/kernel_v1_v2_report.md;  M results/kernel_v1_validation.md;  M tests/test_cuda.py; ?? .DS_Store; ?? notebooks/v2_tuning_colab.ipynb
+gpu=Tesla T4
+capability=(7, 5)
+torch=2.14.1+cu130
+torch_cuda=13.0
+fused_min_n_policy=100000
+iters=50;warmup=10;repeats=3

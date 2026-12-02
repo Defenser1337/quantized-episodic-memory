@@ -109,6 +109,7 @@ Same T4, `N = 1M, D = 256, k = 10`, p50 ms:
 - v2 is still 2.19× slower than FP32 at batch = 64. Recall@10 and `score_err`
   are identical between v1.1 and v2 (max difference 0); memory is identical.
 - At `N = 10k, D = 128, batch = 64` v2 is 2.69 ms vs v1.1 0.49 ms: fused
-  overhead dominates, so `FUSED_MIN_N` should be raised to ~100k.
+  overhead dominates. The follow-up Colab run in `results/v2_colab_20261201/`
+  supports a batch-aware cutoff: 100k for Q=64 and 1M for Q=8.
 - Raw rows: `results/retrieval.csv`; analysis:
   `report/kernel_v1_v2_report.md`, `notebooks/report.ipynb`.

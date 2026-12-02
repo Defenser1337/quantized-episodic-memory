@@ -1,0 +1,9 @@
+variant,n,dim,batch,k,add_ms,latency_ms_p50,latency_ms_p90,latency_ms_mean,footprint_mb,recall_at_k,score_err_max,score_err_mean,gpu,torch,commit
+int8_cuda_v1,10000,128,64,10,0.3385,0.5611,0.5632,0.5497,1.297,0.99219,0.217598,0.06226724,Tesla T4,2.14.1+cu130,codex/fused-v2-dispatch@0f286fa+local-changes
+int8_cuda,10000,128,64,10,0.4159,1.2269,1.6302,1.305,1.297,0.99219,0.217598,0.06226724,Tesla T4,2.14.1+cu130,codex/fused-v2-dispatch@0f286fa+local-changes
+int8_cuda_v1,10000,256,64,10,0.4683,0.3786,0.426,0.3893,2.518,0.98281,0.589794,0.08960316,Tesla T4,2.14.1+cu130,codex/fused-v2-dispatch@0f286fa+local-changes
+int8_cuda,10000,256,64,10,0.5331,1.6138,2.0676,1.6782,2.518,0.98281,0.589794,0.08960316,Tesla T4,2.14.1+cu130,codex/fused-v2-dispatch@0f286fa+local-changes
+int8_cuda_v1,100000,128,64,10,2.2377,5.1389,5.8413,5.1882,12.97,0.99219,0.323566,0.06135162,Tesla T4,2.14.1+cu130,codex/fused-v2-dispatch@0f286fa+local-changes
+int8_cuda,100000,128,64,10,2.4829,3.5261,3.6024,3.5677,12.97,0.99219,0.323566,0.06135162,Tesla T4,2.14.1+cu130,codex/fused-v2-dispatch@0f286fa+local-changes
+int8_cuda_v1,100000,256,64,10,4.4424,6.6944,7.0066,6.7368,25.177,0.9875,0.424026,0.09058119,Tesla T4,2.14.1+cu130,codex/fused-v2-dispatch@0f286fa+local-changes
+int8_cuda,100000,256,64,10,4.7897,5.2804,5.4433,5.2918,25.177,0.9875,0.424026,0.09058119,Tesla T4,2.14.1+cu130,codex/fused-v2-dispatch@0f286fa+local-changes

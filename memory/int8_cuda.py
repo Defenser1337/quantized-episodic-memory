@@ -4,8 +4,9 @@ Kernel selection (``docs/PLAN.md``, Phases 3–4):
 
 * ``scores``: v1 (one warp per pair) for ``Q < 8``; tiled v1.1 (8 queries per
   block, keys staged in shared memory) for ``Q >= 8`` and ``D = 128/256``.
-* ``query``: fused top-k v2 when ``Q >= 8``, ``N >= 1024``, ``k <= 10`` and
-  ``D = 128/256``; otherwise the generic ``scores`` + ``torch.topk`` path.
+* ``query``: fused top-k v2 when ``Q >= 64`` and ``N >= 100000``, or when
+  ``8 <= Q < 64`` and ``N >= 1000000``, with ``k <= 10`` and ``D = 128/256``;
+  otherwise the generic ``scores`` + ``torch.topk`` path.
 * ``MemoryINT8CUDAV1`` is the ablation: tiled scores + ``torch.topk`` only.
 
 The extension is compiled once with ``torch.utils.cpp_extension.load_inline``
@@ -45,7 +46,10 @@ KERNEL_SOURCE = Path(__file__).with_name("kernels") / "int8_dot.cu"
 
 # Tiling / fusion thresholds. They mirror the kernel constants.
 TILED_MIN_Q = 8
-FUSED_MIN_N = 1024
+# T4 measurements: at Q=64, fusion wins from N=100k; at Q=8 it is only
+# consistently faster at N=1M. Use a more conservative cutoff for Q < 64.
+FUSED_MIN_N = 100_000
+FUSED_MIN_N_SMALL_BATCH = 1_000_000
 FUSED_MAX_K = 10
 
 # load_inline only auto-generates bindings for functions declared in
@@ -260,7 +264,11 @@ class MemoryINT8CUDA(MemoryINT8):
             and self.device.type == "cuda"
             and self.dim in (128, 256)
             and q.shape[0] >= TILED_MIN_Q
-            and n >= FUSED_MIN_N
+            and n >= (
+                FUSED_MIN_N
+                if q.shape[0] >= 64
+                else FUSED_MIN_N_SMALL_BATCH
+            )
             and k <= FUSED_MAX_K
             and not _env_flag("QEM_DISABLE_FUSED_TOPK")
         )

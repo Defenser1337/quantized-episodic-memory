@@ -65,6 +65,11 @@ faster than v1 and 1.23× faster than v1.1, with identical recall; it is still
 path and beat FP32 by ~2.15× and INT8 PyTorch by ~9.5×. See
 `report/kernel_v1_v2_report.md` and `notebooks/report.ipynb`.
 
+The fused path uses a batch-aware cutoff based on a three-repeat T4 run:
+`Q >= 64` uses v2 from `N >= 100k`; `8 <= Q < 64` uses v2 from `N >= 1M`.
+Below each cutoff, tiled scores plus `torch.topk` avoid fused-kernel overhead.
+Raw measurements and environment details are in `results/v2_colab_20261201/`.
+
 The RL runner is implemented in `bench/run_agent.py`; see
 `docs/RL_EXPERIMENTS.md` for the protocol, CPU results, and strict GPU commands.
 
@@ -78,9 +83,14 @@ pytest                         # works on CPU; CUDA tests skip automatically
 python bench/run_retrieval.py --n 10000 --dim 128 --batch 1 4 --iters 20
 ```
 
-On Colab open `notebooks/colab.ipynb` and set `REPO_URL` to your fork. Set
-`TORCH_EXTENSIONS_DIR` to a persistent directory so `load_inline` caches the
-compiled kernel between sessions.
+For the focused v2 dispatch and crossover benchmark, open
+`notebooks/v2_tuning_colab.ipynb`. Upload a ZIP of the local checkout; it
+validates the dispatch boundaries, compares v1.1 with v2, and downloads the CSV
+results and plots without requiring a GitHub clone in Colab.
+
+For the broader retrieval grid, open `notebooks/colab.ipynb` and set the
+repository owner, name, and branch. Set `TORCH_EXTENSIONS_DIR` to a persistent
+directory so `load_inline` caches the compiled kernel between sessions.
 
 For the RL GPU experiment, open `notebooks/rl_cuda_colab.ipynb`. It uses a
 source ZIP, strict CUDA checks, the full three-seed run, result validation,
@@ -185,10 +195,12 @@ analysis: `results/kernel_v1_validation.md` and
 | INT8 CUDA v1.1 (tiled + topk) | 54.09 | 0.37× |
 | INT8 CUDA v2 (fused top-k) | 44.09 | 0.46× |
 
-v2 is 3.10× faster than v1 and 1.23× faster than v1.1, but still loses to
+v2 is 3.10× faster than v1 and 1.23× faster than v1.1 in the earlier run, but still loses to
 cuBLAS at batch = 64. At `N = 10k, D = 128, batch = 64` fused overhead
-dominates (2.69 ms vs v1.1 0.49 ms), so `FUSED_MIN_N` should be raised to
-~100k. This negative result is kept in the report.
+dominates (2.69 ms vs v1.1 0.49 ms), so fusion is not used at 10k. The later
+three-repeat T4 run supports the 100k cutoff for `Q=64` but shows that `Q=8`
+needs a higher 1M cutoff. The detailed batch-aware results are in
+`results/v2_colab_20261201/README.md`.
 
 ![Latency vs N, D=256](report/figures/latency_d256.png)
 

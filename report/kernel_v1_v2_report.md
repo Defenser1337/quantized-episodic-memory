@@ -246,8 +246,8 @@ matrix and its top-k read disappear. Measured at that point: v2 is **44.09 ms**
 vs v1.1 54.09 ms (1.23×) and v1 136.66 ms (3.10×). Fusion helps, but the dot
 product and per-row top-k still dominate; v2 remains 2.19× slower than FP32.
 At small `N` (10k, batch = 64, D = 128) v2 is 2.69 ms vs v1.1 0.49 ms — fused
-top-k overhead dominates, so the dispatch threshold should be raised to
-`N ≈ 100k` (see “What remains”).
+top-k overhead dominates. A later three-repeat Colab T4 run showed the
+crossover also depends on query batch size; see the follow-up below.
 
 ### Fallbacks
 
@@ -351,7 +351,7 @@ Reading:
 - At `N = 100k, D = 256, batch = 64`: v1 12.48, v1.1 4.99, v2 4.38 ms
   (2.85× over v1); nblocks = 25, candidates = 250/query.
 - At `N = 10k, D = 128, batch = 64`: v1.1 0.49 ms, v2 2.69 ms. Fused top-k
-  overhead is too high at small N; raise the fused threshold to ~100k.
+  overhead is too high at small N.
 - Recall@10 and `score_err` are identical between `int8_cuda_v1` and
   `int8_cuda` in every row (max difference 0): fusion changed selection, not
   the score math. Memory footprint is identical (251.8 MB at `N = 1M, D = 256`).
@@ -395,11 +395,31 @@ Reading the histograms:
 - **bottom-right, top-10 overlap per query** — all 64 queries have overlap
   `1.0` against the INT8 reference.
 
-## 7. What remains
+## 7. Colab follow-up: batch-aware dispatch
 
-1. **Raise the fused threshold** to `N ≈ 100k` (`FUSED_MIN_N`), because v2
-   loses to v1.1 at `N = 10k` (2.69 vs 0.49 ms). Add a GPU test that exercises
-   fused top-k at `N = 100k` after the change.
+The complete 2026-12-01 T4 run is stored in
+`results/v2_colab_20261201/` (three repeats, 50 timed iterations, 10 warmups).
+The fused query passed the `N=100k, D=128, Q=8` correctness check with top-10
+overlap 1.0 and maximum score error `1.53e-5`.
+
+| Q | D | v1.1 / v2 at N=100k | at N=500k | at N=1M |
+|---:|---:|---:|---:|---:|
+| 64 | 128 | 1.44x | 1.45x | 1.47x |
+| 64 | 256 | 1.27x | 1.27x | 1.30x |
+| 8 | 128 | 0.39x | 1.06x | 1.23x |
+| 8 | 256 | 0.41x | 0.98x | 1.13x |
+
+At `Q=64, N=10k`, forced v2 was 3–4.3x slower than v1.1. The runtime cutoff
+is therefore batch-aware: `Q >= 64` fuses from `N=100k`; `8 <= Q < 64` fuses
+from `N=1M`. Intermediate query batches still need separate crossover runs.
+At `N=1M, D=256, Q=64`, v2 is 1.30x faster than v1.1 but 2.00x slower than
+FP32 and 3.98x slower than FP16.
+
+## 8. What remains
+
+1. **Retest batch-aware dispatch on CUDA:** the Colab results support `N=100k`
+   for `Q=64` and `N=1M` for `Q=8`; run the updated GPU boundary tests and
+   benchmark intermediate query batches.
 2. **Tune `Q_TILE`** (8 vs 16), the fused stage size and the top-k insertion
    path; one change at a time, with a benchmark after each.
 3. **Close the gap to cuBLAS at batch = 64** or document why it is out of
